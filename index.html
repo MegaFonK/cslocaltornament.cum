@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Map Veto BO3 — CS2</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: #0f1419;
+    color: #e6e6e6;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px;
+  }
+  h1 { font-size: 1.8rem; margin-bottom: 4px; color: #fff; }
+  .sub { color: #8a94a6; font-size: 0.9rem; margin-bottom: 24px; text-align: center; }
+
+  .teams {
+    display: flex; gap: 16px; margin-bottom: 20px; flex-wrap: wrap;
+    justify-content: center;
+  }
+  .team {
+    background: #1a2029; border: 2px solid #2a3340; border-radius: 10px;
+    padding: 12px 20px; min-width: 200px; text-align: center;
+    transition: all .15s;
+  }
+  .team.active { border-color: #f5a623; box-shadow: 0 0 12px rgba(245,166,35,.3); }
+  .team label { display: block; font-size: .75rem; color: #8a94a6; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 1px; }
+  .team input {
+    background: transparent; border: none; color: #fff; font-size: 1.1rem;
+    text-align: center; width: 100%; outline: none; font-weight: 600;
+  }
+  .team input:focus { border-bottom: 1px solid #f5a623; }
+  .team .score { font-size: .8rem; color: #f5a623; margin-top: 4px; min-height: 1em; }
+
+  .status {
+    background: #1a2029; border-radius: 10px; padding: 12px 24px;
+    margin-bottom: 20px; font-size: 1.05rem; text-align: center;
+    border-left: 4px solid #f5a623; min-width: 320px;
+  }
+  .status b { color: #f5a623; }
+
+  .maps {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 12px; width: 100%; max-width: 760px; margin-bottom: 24px;
+  }
+  .map {
+    background: #1a2029; border: 2px solid #2a3340; border-radius: 10px;
+    padding: 18px 12px; text-align: center; cursor: pointer;
+    transition: all .15s; font-weight: 600; font-size: 1rem; position: relative;
+    user-select: none;
+  }
+  .map:hover:not(.banned):not(.picked):not(.disabled):not(.decider) {
+    border-color: #f5a623; transform: translateY(-2px);
+  }
+  .map.disabled { opacity: .35; cursor: not-allowed; }
+  .map.banned {
+    background: #2a1414; border-color: #6b2020; color: #a05050;
+    text-decoration: line-through; cursor: default;
+  }
+  .map.banned::after { content: 'BAN'; position: absolute; top: 4px; right: 8px; font-size: .6rem; color: #a05050; }
+  .map.picked {
+    background: #14321a; border-color: #2e7d32; color: #7ddf85; cursor: default;
+  }
+  .map.picked::after { content: 'PICK'; position: absolute; top: 4px; right: 8px; font-size: .6rem; color: #7ddf85; }
+  .map.decider {
+    background: #322a14; border-color: #b8860b; color: #ffd54f; cursor: default;
+  }
+  .map.decider::after { content: 'DECIDER'; position: absolute; top: 4px; right: 8px; font-size: .6rem; color: #ffd54f; }
+  .map .owner { font-size: .65rem; color: #8a94a6; margin-top: 6px; font-weight: 400; }
+
+  .controls { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  button {
+    background: #f5a623; color: #0f1419; border: none; border-radius: 8px;
+    padding: 12px 24px; font-size: 1rem; font-weight: 700; cursor: pointer;
+    transition: all .15s;
+  }
+  button:hover { background: #ffb84d; }
+  button.secondary {
+    background: transparent; color: #8a94a6; border: 2px solid #2a3340;
+  }
+  button.secondary:hover { color: #fff; border-color: #f5a623; background: transparent; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+
+  .result {
+    margin-top: 20px; background: #1a2029; border-radius: 10px;
+    padding: 20px 28px; text-align: center; display: none;
+    border: 2px solid #2e7d32; max-width: 500px; width: 100%;
+  }
+  .result.show { display: block; }
+  .result h2 { color: #7ddf85; margin-bottom: 12px; font-size: 1.2rem; }
+  .result .match {
+    display: grid; grid-template-columns: 1fr auto; gap: 8px 16px;
+    text-align: left; font-size: 1rem;
+  }
+  .result .match .num { color: #8a94a6; }
+  .result .match .mapname { color: #fff; font-weight: 600; }
+  .result .match .tag {
+    font-size: .7rem; padding: 2px 8px; border-radius: 4px; align-self: center;
+  }
+  .tag.pick { background: #14321a; color: #7ddf85; }
+  .tag.decider { background: #322a14; color: #ffd54f; }
+</style>
+</head>
+<body>
+
+<h1>🗺️ Map Veto — BO3</h1>
+<p class="sub">Пул: Mirage · Overpass · Nuke · Inferno · Train · Cobblestone · Shortdust<br>Формат: BO3 — ban, ban, pick, pick, ban, ban → decider</p>
+
+<div class="teams">
+  <div class="team" id="team1">
+    <label>Команда 1</label>
+    <input type="text" id="name1" value="Team A" maxlength="20">
+    <div class="score" id="score1"></div>
+  </div>
+  <div class="team" id="team2">
+    <label>Команда 2</label>
+    <input type="text" id="name2" value="Team B" maxlength="20">
+    <div class="score" id="score2"></div>
+  </div>
+</div>
+
+<div class="status" id="status">Загрузка…</div>
+
+<div class="maps" id="maps"></div>
+
+<div class="controls">
+  <button class="secondary" id="reset">↻ Сбросить</button>
+  <button class="secondary" id="undo">← Отменить</button>
+</div>
+
+<div class="result" id="result">
+  <h2>Карты матча (BO3)</h2>
+  <div class="match" id="final"></div>
+</div>
+
+<script>
+const MAPS = ["Mirage", "Overpass", "Nuke", "Inferno", "Train", "Cobblestone", "Shortdust"];
+
+// BO3: 7 карт → 6 действий, 7-я остаётся decider
+// ban A, ban B, pick A, pick B, ban A, ban B
+const SEQUENCE = [
+  { action: "ban",  team: 1 },
+  { action: "ban",  team: 2 },
+  { action: "pick", team: 1 },
+  { action: "pick", team: 2 },
+  { action: "ban",  team: 1 },
+  { action: "ban",  team: 2 },
+];
+
+let state = {};
+
+function init() {
+  state = {
+    step: 0,
+    mapState: {},       // mapName -> 'available' | 'banned' | 'picked' | 'decider'
+    mapOwner: {},       // mapName -> 1 | 2 (кто пикнул)
+    history: [],
+    picks: { 1: 0, 2: 0 },
+  };
+  MAPS.forEach(m => state.mapState[m] = 'available');
+  render();
+}
+
+function currentStep() {
+  return state.step < SEQUENCE.length ? SEQUENCE[state.step] : null;
+}
+
+function teamName(n) {
+  const el = document.getElementById('name' + n);
+  return el.value.trim() || ('Команда ' + n);
+}
+
+function availableMaps() {
+  return MAPS.filter(m => state.mapState[m] === 'available');
+}
+
+function handleMapClick(map) {
+  if (state.mapState[map] !== 'available') return;
+  const step = currentStep();
+  if (!step) return;
+
+  state.history.push({
+    mapState: { ...state.mapState },
+    mapOwner: { ...state.mapOwner },
+    picks: { ...state.picks },
+    step: state.step,
+  });
+
+  if (step.action === 'ban') {
+    state.mapState[map] = 'banned';
+  } else {
+    state.mapState[map] = 'picked';
+    state.mapOwner[map] = step.team;
+    state.picks[step.team]++;
+  }
+  state.step++;
+
+  // Оставшаяся карта = decider
+  const left = availableMaps();
+  if (state.step >= SEQUENCE.length && left.length === 1) {
+    state.mapState[left[0]] = 'decider';
+  }
+
+  render();
+}
+
+function undo() {
+  if (!state.history.length) return;
+  const last = state.history.pop();
+  state.mapState = last.mapState;
+  state.mapOwner = last.mapOwner;
+  state.picks = last.picks;
+  state.step = last.step;
+  render();
+}
+
+function render() {
+  const step = currentStep();
+  const mapsEl = document.getElementById('maps');
+  mapsEl.innerHTML = '';
+
+  MAPS.forEach(map => {
+    const st = state.mapState[map];
+    const div = document.createElement('div');
+    div.className = 'map';
+    div.textContent = map;
+
+    if (st === 'banned') {
+      div.classList.add('banned');
+    } else if (st === 'picked') {
+      div.classList.add('picked');
+      const owner = document.createElement('div');
+      owner.className = 'owner';
+      owner.textContent = teamName(state.mapOwner[map]);
+      div.appendChild(owner);
+    } else if (st === 'decider') {
+      div.classList.add('decider');
+    } else {
+      if (!step) div.classList.add('disabled');
+      else div.addEventListener('click', () => handleMapClick(map));
+    }
+    mapsEl.appendChild(div);
+  });
+
+  const statusEl = document.getElementById('status');
+  const resultEl = document.getElementById('result');
+
+  if (!step) {
+    statusEl.innerHTML = '✅ Все карты распределены — матч BO3 готов.';
+    resultEl.classList.add('show');
+
+    // Формируем порядок карт: сначала пики, потом decider
+    const picks = MAPS.filter(m => state.mapState[m] === 'picked');
+    const decider = MAPS.find(m => state.mapState[m] === 'decider');
+    const order = [...picks];
+    if (decider) order.push(decider);
+
+    let html = '';
+    order.forEach((m, i) => {
+      const isDecider = state.mapState[m] === 'decider';
+      const tagClass = isDecider ? 'decider' : 'pick';
+      const tagText = isDecider ? 'Decider' : 'Пик · ' + teamName(state.mapOwner[m]);
+      html += `<div class="num">Карта ${i + 1}</div>
+               <div><span class="mapname">${m}</span> <span class="tag ${tagClass}">${tagText}</span></div>`;
+    });
+    document.getElementById('final').innerHTML = html;
+  } else {
+    const actionText = step.action === 'ban' ? 'банит' : 'выбирает';
+    statusEl.innerHTML =
+      `<b>${teamName(step.team)}</b> ${actionText} карту ` +
+      `<span style="color:#8a94a6">(шаг ${state.step + 1}/${SEQUENCE.length})</span>`;
+    resultEl.classList.remove('show');
+  }
+
+  document.getElementById('team1').className = 'team' + (step && step.team === 1 ? ' active' : '');
+  document.getElementById('team2').className = 'team' + (step && step.team === 2 ? ' active' : '');
+
+  document.getElementById('score1').textContent = state.picks[1] ? `Пиков: ${state.picks[1]}` : '';
+  document.getElementById('score2').textContent = state.picks[2] ? `Пиков: ${state.picks[2]}` : '';
+
+  document.getElementById('undo').disabled = state.history.length === 0;
+}
+
+document.getElementById('name1').addEventListener('input', render);
+document.getElementById('name2').addEventListener('input', render);
+document.getElementById('reset').addEventListener('click', init);
+document.getElementById('undo').addEventListener('click', undo);
+
+init();
+</script>
+</body>
+</html>
